@@ -55,17 +55,17 @@ def local(tmp_path, monkeypatch):
 
 
 def test_ask_remembers_app_specific_choice(local, monkeypatch):
-    respond = Mock(return_value="wynik")
+    respond = Mock(return_value="result")
     monkeypatch.setattr(_sessions._api, "respond", respond)
-    assert ask("App", "pierwszy", str) == "wynik"
+    assert ask("App", "first", str) == "result"
     with patch("builtins.input", side_effect=AssertionError):
-        assert ask("App", "drugi", str) == "wynik"
-    assert ask("app", "inny", str) == "wynik"
+        assert ask("App", "second", str) == "result"
+    assert ask("app", "other", str) == "result"
     assert _sessions._auth.login.call_count == 2
     assert respond.call_args_list == [
-        call("access-App", "b", "pierwszy", str),
-        call("access-App", "b", "drugi", str),
-        call("access-app", "b", "inny", str),
+        call("access-App", "b", "first", str),
+        call("access-App", "b", "second", str),
+        call("access-app", "b", "other", str),
     ]
 
 
@@ -100,17 +100,17 @@ def test_decline_stops_before_discovery_and_reconsent_is_explicit(local, monkeyp
 
     _sessions._auth.login.side_effect = login
     monkeypatch.setattr(_sessions._api, "list_models", Mock(side_effect=AssertionError))
-    with pytest.raises(RuntimeError, match="Brak zgody"):
+    with pytest.raises(RuntimeError, match="permission to use your ChatGPT plan"):
         _sessions.get_session("App")
 
     monkeypatch.setattr("builtins.input", lambda prompt: "n")
-    with pytest.raises(RuntimeError, match="Brak zgody"):
+    with pytest.raises(RuntimeError, match="permission to use your ChatGPT plan"):
         _sessions.get_session("App")
 
     first_login = _sessions._auth.login.call_args
     _sessions._auth.login.side_effect = None
     _sessions._auth.login.return_value = sign_in("App", first_login.args[1])
-    monkeypatch.setattr("builtins.input", Mock(side_effect=["t", "1"]))
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["y", "1"]))
     monkeypatch.setattr(_sessions._api, "list_models", lambda token: {"a": "Alpha"})
     assert _sessions.get_session("App") == ("access-App", "a")
     _sessions._auth.login.assert_called_with(
@@ -194,7 +194,7 @@ def test_two_processes_rotate_once(local, tmp_path):
 
 def test_rejects_non_native_backend(monkeypatch):
     monkeypatch.setattr(_sessions.keyring, "get_keyring", object)
-    with pytest.raises(RuntimeError, match="magazyn sekretów"):
+    with pytest.raises(RuntimeError, match="system keyring"):
         _sessions._system_keyring()
 
 
@@ -208,6 +208,6 @@ def test_recover_missing_account_record_using_issued_client(local):
 
 def test_unconfirmed_keyring_write_stops_login(local, monkeypatch):
     monkeypatch.setattr(local, "set_password", lambda service, key, value: None)
-    with pytest.raises(RuntimeError, match="magazynie sekretów"):
+    with pytest.raises(RuntimeError, match="system keyring"):
         _sessions.get_session("App")
     _sessions._auth.login.assert_not_called()

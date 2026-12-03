@@ -71,7 +71,7 @@ def test_browser_login_and_rotation(monkeypatch, key, jwks):
     def open_browser(url):
         authorize.update((k, v[0]) for k, v in parse_qs(urlsplit(url).query).items())
         assert authorize["client_id"] == DYNAMIC_AGENT_CLIENT
-        assert authorize["agent_name_hint"] == "Moja aplikacja"
+        assert authorize["agent_name_hint"] == "My app"
         assert authorize["ext_agent_host_id"] == "host"
         assert PLAN_SCOPE in authorize["scope"].split()
         assert authorize["code_challenge_method"] == "S256"
@@ -108,8 +108,9 @@ def test_browser_login_and_rotation(monkeypatch, key, jwks):
     monkeypatch.setattr(_auth.webbrowser, "open", open_browser)
     monkeypatch.setattr(_auth.httpx, "post", exchange)
 
-    credentials = _auth.login("Moja aplikacja", "host")
+    credentials = _auth.login("My app", "host")
     assert b"400" in requests[0] and b"200" in requests[1]
+    assert b"Return to the app to finish signing in." in requests[1]
     assert credentials.sub == "alice"
     assert credentials.scopes == [PLAN_SCOPE]
     renewed = _auth.refresh(credentials)
@@ -145,11 +146,11 @@ def test_reject_wrong_signature(jwks):
 @pytest.mark.parametrize(
     ("params", "stored_client", "error"),
     [
-        ({"error": "access_denied"}, None, "zgody"),
-        ({"error": "access_denied", "state": ""}, None, "Stan"),
-        ({"code": "code"}, None, "rejestracji"),
-        ({"code": "code", "client_id": DYNAMIC_AGENT_CLIENT}, None, "rejestracji"),
-        ({"code": "code", "client_id": "different"}, "issued-client", "rejestracji"),
+        ({"error": "access_denied"}, None, "permission"),
+        ({"error": "access_denied", "state": ""}, None, "state"),
+        ({"code": "code"}, None, "registration"),
+        ({"code": "code", "client_id": DYNAMIC_AGENT_CLIENT}, None, "registration"),
+        ({"code": "code", "client_id": "different"}, "issued-client", "registration"),
     ],
 )
 def test_stop_before_exchange(monkeypatch, params, stored_client, error):
@@ -176,8 +177,8 @@ def test_terminal_refresh_error(monkeypatch):
     ("overrides", "error"),
     [
         ({}, None),
-        ({"sub": "someone-else"}, "innego konta"),
-        ({"nonce": "wrong"}, "weryfikacji"),
+        ({"sub": "someone-else"}, "different ChatGPT account"),
+        ({"nonce": "wrong"}, "verification"),
     ],
 )
 def test_refresh_validates_replacement_identity(

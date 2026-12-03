@@ -44,7 +44,7 @@ def _system_keyring() -> KeyringBackend:
         if type(backend).__module__ in _NATIVE_KEYRINGS:
             return backend
 
-    raise RuntimeError("Wymagany jest systemowy magazyn sekretów macOS lub Linux.")
+    raise RuntimeError("A macOS or Linux system keyring is required.")
 
 
 def _save(store: KeyringBackend, service: str, key: str, value: str) -> None:
@@ -56,18 +56,18 @@ def _save(store: KeyringBackend, service: str, key: str, value: str) -> None:
 
 def _choose_model(models: dict[str, str], app: str, account: str) -> str:
     if not models:
-        raise RuntimeError("OpenAI nie udostępnia modeli dla tego konta i aplikacji.")
+        raise RuntimeError("OpenAI offers no models for this account and app.")
 
-    print(f"{app} — modele ChatGPT dla konta {account}")
+    print(f"ChatGPT models for {app} (account: {account})")
     choices = list(models)
     for index, name in enumerate(models.values(), start=1):
         print(f"{index}. {name}")
     try:
-        index = int(input("Wybierz numer modelu: "))
+        index = int(input("Enter a model number: "))
     except (ValueError, EOFError):
-        raise RuntimeError("Wybór modelu wymaga podania numeru z listy.") from None
+        raise RuntimeError("Enter a number from the model list.") from None
     if not 1 <= index <= len(choices):
-        raise RuntimeError("Podany numer modelu jest poza listą.")
+        raise RuntimeError("That model number is outside the listed range.")
     return choices[index - 1]
 
 
@@ -82,7 +82,7 @@ def get_session(app_name: str, profile: str = "default") -> tuple[str, str]:
             return _prepare_session(_system_keyring(), service, app_name, profile)
         except KeyringError:
             raise RuntimeError(
-                "Nie można odczytać lub zapisać sesji w magazynie sekretów."
+                "Could not read or save the session in the system keyring."
             ) from None
 
 
@@ -106,9 +106,7 @@ def _prepare_session(
             if saved is not None:
                 account = _Account.model_validate_json(saved)
         except ValidationError:
-            raise RuntimeError(
-                "Zapisana rejestracja ChatGPT jest uszkodzona."
-            ) from None
+            raise RuntimeError("The saved ChatGPT registration is invalid.") from None
 
     credentials = account.credentials
     if credentials is not None and (
@@ -116,21 +114,19 @@ def _prepare_session(
         credentials.client_id,
         credentials.sub,
     ) != (host_id, client_id, subject):
-        raise RuntimeError("Zapisana sesja nie należy do tej rejestracji aplikacji.")
+        raise RuntimeError("The saved session does not match this app registration.")
 
     if credentials is None or PLAN_SCOPE not in credentials.scopes:
         if credentials is None:
             credentials = _auth.login(app_name, host_id, client_id, subject)
         else:
             try:
-                reply = input(
-                    f"{app_name}: udzielić zgody na użycie planu ChatGPT? [t/N] "
-                )
+                reply = input(f"Allow {app_name} to use your ChatGPT plan? [y/N] ")
             except EOFError:
                 reply = ""
-            if reply.strip().lower() != "t":
+            if reply.strip().lower() != "y":
                 raise RuntimeError(
-                    "Brak zgody na użycie planu ChatGPT przez tę aplikację."
+                    "This app does not have permission to use your ChatGPT plan."
                 )
             credentials = _auth.login(
                 app_name,
@@ -142,7 +138,9 @@ def _prepare_session(
             )
         identity = (credentials.client_id, credentials.sub)
         if registration is not None and identity != (client_id, subject):
-            raise RuntimeError("Zalogowano inne konto lub inną rejestrację ChatGPT.")
+            raise RuntimeError(
+                "Sign-in returned a different account or app registration."
+            )
         current = _IDENTITY.dump_json(identity).decode()
         account_key = _key("account", current)
         account.credentials = credentials
@@ -166,11 +164,13 @@ def _prepare_session(
             _save(store, service, account_key, account.model_dump_json())
         elif now >= credentials.expires_at:
             raise RuntimeError(
-                "Sesja ChatGPT wygasła i nie można jej jeszcze odświeżyć."
+                "The ChatGPT session has expired and cannot be refreshed yet."
             )
 
     if PLAN_SCOPE not in credentials.scopes:
-        raise RuntimeError("Brak zgody na użycie planu ChatGPT przez tę aplikację.")
+        raise RuntimeError(
+            "This app does not have permission to use your ChatGPT plan."
+        )
 
     models = _api.list_models(credentials.access_token)
     if account.model is None or account.model not in models:

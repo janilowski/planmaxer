@@ -125,9 +125,12 @@ def test_completed_response_and_wire_format(serve, kind):
             ],
             "subscription_sharing_usage_limit_exceeded",
         ),
-        ([{"type": "response.incomplete", "response": {}}], "niepełną"),
+        ([{"type": "response.incomplete", "response": {}}], "incomplete"),
         ([{"type": "error", "code": "bad", "message": "error"}], "bad"),
-        ([completed({"type": "refusal", "refusal": "Nie mogę."})], "odmówił"),
+        (
+            [completed({"type": "refusal", "refusal": "I can't help with that."})],
+            "declined",
+        ),
     ],
 )
 def test_no_answer_on_failed_or_interrupted_stream(serve, events, error):
@@ -156,5 +159,5 @@ def test_permission_denied_never_replays_request(serve):
 
 def test_malformed_catalog(serve):
     serve("models", httpx2.Response(HTTPStatus.OK, json={"data": []}))
-    with pytest.raises(RuntimeError, match="katalog"):
+    with pytest.raises(RuntimeError, match="catalog"):
         _api.list_models("app-grant")

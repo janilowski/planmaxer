@@ -16,15 +16,15 @@ def ask(
 ) -> _T:
     """Ask the selected model using this application's ChatGPT authorization."""
     if not isinstance(app_name, str) or not app_name.strip():
-        raise ValueError("Podaj nazwę aplikacji wyświetlaną podczas logowania.")
+        raise ValueError("Enter the app name to display during sign-in.")
     if not isinstance(profile, str) or not profile.strip():
-        raise ValueError("Podaj nazwę profilu.")
+        raise ValueError("Enter a profile name.")
     if not isinstance(prompt, str):
-        raise TypeError("Prompt musi być tekstem.")
+        raise TypeError("The prompt must be a string.")
     if result_type is not str and (
         not isinstance(result_type, type) or not issubclass(result_type, BaseModel)
     ):
-        raise TypeError("Typ odpowiedzi musi być str lub modelem Pydantic.")
+        raise TypeError("The response type must be str or a Pydantic model class.")
 
     try:
         token, model = _sessions.get_session(app_name, profile)
@@ -32,8 +32,8 @@ def ask(
     except (AuthenticationError, PermissionDeniedError) as exc:
         detail = (
             subscription_error_message(exc)
-            or "Sprawdź uprawnienia aplikacji w ChatGPT."
+            or "Check the app's permissions in ChatGPT settings."
         )
         raise PermissionError(
-            f"ChatGPT odmówił dostępu aplikacji {app_name!r}. {detail}"
+            f"ChatGPT denied access to {app_name!r}. {detail}"
         ) from exc

@@ -9,7 +9,7 @@ _T = TypeVar("_T", bound=str | BaseModel)
 
 def _client(access_token: str) -> OpenAI:
     if not access_token:
-        raise RuntimeError("Brak tokenu dostępu tej aplikacji.")
+        raise RuntimeError("No access token is available for this application.")
 
     # Explicit credentials also override Authorization in OPENAI_CUSTOM_HEADERS.
     return OpenAI(
@@ -43,7 +43,7 @@ def list_models(access_token: str) -> dict[str, str]:
                 visible[slug] = name
             return visible
         except (ValueError, KeyError, TypeError) as exc:
-            raise RuntimeError("OpenAI zwróciło nieprawidłowy katalog modeli.") from exc
+            raise RuntimeError("OpenAI returned an invalid model catalog.") from exc
 
 
 def respond(access_token: str, model: str, prompt: str, result_type: type[_T]) -> _T:
@@ -59,20 +59,18 @@ def respond(access_token: str, model: str, prompt: str, result_type: type[_T]) -
         for event in stream:
             if event.type == "error":
                 raise RuntimeError(
-                    f"Błąd Responses API ({event.code}): {event.message}"
+                    f"Responses API error ({event.code}): {event.message}"
                 )
             if event.type == "response.failed":
                 error = event.response.error
                 detail = (
-                    f"{error.code}: {error.message}" if error else "brak szczegółów"
+                    f"{error.code}: {error.message}"
+                    if error
+                    else "no details available"
                 )
-                raise RuntimeError(
-                    f"Żądanie w ramach planu ChatGPT nie powiodło się ({detail})."
-                )
+                raise RuntimeError(f"The ChatGPT plan request failed ({detail}).")
             if event.type == "response.incomplete":
-                raise RuntimeError(
-                    "ChatGPT zakończył generowanie niepełną odpowiedzią."
-                )
+                raise RuntimeError("ChatGPT returned an incomplete response.")
             if event.type != "response.completed":
                 continue
 
@@ -85,7 +83,7 @@ def respond(access_token: str, model: str, prompt: str, result_type: type[_T]) -
                 for part in item.content:
                     if part.type == "refusal":
                         raise RuntimeError(
-                            f"ChatGPT odmówił odpowiedzi: {part.refusal}"
+                            f"ChatGPT declined to answer: {part.refusal}"
                         )
                     if part.type == "output_text":
                         texts.append(part.text)
@@ -96,6 +94,8 @@ def respond(access_token: str, model: str, prompt: str, result_type: type[_T]) -
                 return cast(_T, "".join(texts))
             if parsed is not None:
                 return parsed
-            raise RuntimeError("ChatGPT nie zwrócił odpowiedzi żądanego typu.")
+            raise RuntimeError(
+                "ChatGPT did not return a response of the requested type."
+            )
 
-    raise RuntimeError("Przerwano strumień przed response.completed.")
+    raise RuntimeError("The stream ended before response.completed.")

@@ -79,7 +79,7 @@ def _browser_callback(request: AuthorizationRequest) -> dict[str, str]:
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
-            self.wfile.write("Wróć do aplikacji, aby dokończyć logowanie.".encode())
+            self.wfile.write(b"Return to the app to finish signing in.")
 
         def log_message(self, format, *args):
             pass  # The request line contains a one-time authorization code.
@@ -92,15 +92,15 @@ def _browser_callback(request: AuthorizationRequest) -> dict[str, str]:
         query = dict(parse_qsl(authorize.query))
         query["redirect_uri"] = request.redirect_uri
         if not webbrowser.open(authorize._replace(query=urlencode(query)).geturl()):
-            raise RuntimeError(
-                "Nie udało się otworzyć przeglądarki do logowania ChatGPT."
-            )
+            raise RuntimeError("Could not open the browser to sign in with ChatGPT.")
 
         deadline = time.monotonic() + _LOGIN_TIMEOUT
         while result is None:
             server.timeout = deadline - time.monotonic()
             if server.timeout <= 0:
-                raise RuntimeError("Upłynął czas oczekiwania na zgodę w przeglądarce.")
+                raise RuntimeError(
+                    "Timed out waiting for authorization in the browser."
+                )
             server.handle_request()
     return result
 
@@ -119,13 +119,15 @@ def _token_request(data: dict[str, str]) -> _TokenResponse:
         if not isinstance(code, str):
             code = "unknown_error"
         if data["grant_type"] == _Grant.CODE and code == "invalid_grant":
-            raise _InvalidCode("OpenAI odrzuciło kod autoryzacji (invalid_grant).")
+            raise _InvalidCode(
+                "OpenAI rejected the authorization code (invalid_grant)."
+            )
         if data["grant_type"] == _Grant.REFRESH and code in _EXPIRED_REFRESH_ERRORS:
             raise RefreshExpired(
-                f"Sesja ChatGPT wygasła lub została cofnięta ({code})."
+                f"The ChatGPT session expired or was revoked ({code})."
             )
         raise RuntimeError(
-            f"Błąd autoryzacji ChatGPT (HTTP {response.status_code}, {code})."
+            f"ChatGPT authorization failed (HTTP {response.status_code}, {code})."
         )
 
     try:
@@ -135,8 +137,8 @@ def _token_request(data: dict[str, str]) -> _TokenResponse:
     except ValidationError:
         pass
     if data["grant_type"] == _Grant.REFRESH:
-        raise RefreshExpired("OpenAI nie zwróciło prawidłowej odświeżonej sesji.")
-    raise RuntimeError("OpenAI zwróciło nieprawidłowe dane sesji OAuth.")
+        raise RefreshExpired("OpenAI returned invalid session data during refresh.")
+    raise RuntimeError("OpenAI returned invalid OAuth session data.")
 
 
 def _identity(
@@ -168,17 +170,17 @@ def _identity(
         return claims
     except jwt.PyJWTError as exc:
         raise RuntimeError(
-            "Nie udało się potwierdzić tożsamości ChatGPT przez JWKS."
+            "Could not verify the ChatGPT ID token using OpenAI's JWKS."
         ) from exc
 
 
 def _authorization_code(request: AuthorizationRequest) -> tuple[str, str]:
     params = _browser_callback(request)
     if params.get("state") != request.state:
-        raise RuntimeError("Stan logowania ChatGPT jest niezgodny.")
+        raise RuntimeError("The OAuth state does not match this sign-in attempt.")
     if "error" in params:
         raise RuntimeError(
-            "Logowanie przerwane lub brak zgody na użycie planu ChatGPT."
+            "Sign-in was canceled or permission to use the ChatGPT plan was denied."
         )
     issued = params.get("client_id", request.client_id)
     if (
@@ -186,9 +188,9 @@ def _authorization_code(request: AuthorizationRequest) -> tuple[str, str]:
         or issued == DYNAMIC_AGENT_CLIENT
         or (not request.registration and issued != request.client_id)
     ):
-        raise RuntimeError("Nieprawidłowy identyfikator rejestracji aplikacji ChatGPT.")
+        raise RuntimeError("Invalid client ID for this app's ChatGPT registration.")
     if not params.get("code"):
-        raise RuntimeError("Brak kodu autoryzacji ChatGPT.")
+        raise RuntimeError("ChatGPT did not return an authorization code.")
     return issued, params["code"]
 
 
@@ -229,12 +231,12 @@ def login(
             client_id = issued
 
     if not token.id_token:
-        raise RuntimeError("Brak tokenu tożsamości ChatGPT.")
+        raise RuntimeError("ChatGPT did not return an ID token.")
     claims = _identity(token.id_token, issued, request.nonce)
     if subject is not None and claims["sub"] != subject:
-        raise RuntimeError("Zalogowano inne konto ChatGPT.")
+        raise RuntimeError("You signed in to a different ChatGPT account.")
     if PLAN_SCOPE in token.scope.split() and not token.refresh_token:
-        raise RuntimeError("OpenAI nie udzieliło dostępu do odświeżania sesji.")
+        raise RuntimeError("OpenAI did not grant permission to refresh the session.")
 
     return credentials_from_token(
         token.model_dump(),
@@ -254,7 +256,7 @@ def refresh(credentials: ChatGPTCredentials) -> ChatGPTCredentials:
         }
     )
     if not token.refresh_token:
-        raise RefreshExpired("OpenAI nie zwróciło nowego tokenu odświeżania sesji.")
+        raise RefreshExpired("OpenAI did not return a replacement refresh token.")
 
     if token.id_token:
         # The keyring retains the ID token verified at login, including its original nonce.
@@ -265,9 +267,11 @@ def refresh(credentials: ChatGPTCredentials) -> ChatGPTCredentials:
             )
         except RuntimeError as exc:
             # The exchange consumed the old refresh token.
-            raise RefreshExpired("Odświeżona sesja nie przeszła weryfikacji.") from exc
+            raise RefreshExpired("The refreshed session failed verification.") from exc
         if claims["sub"] != credentials.sub or claims["aud"] != original["aud"]:
-            raise RefreshExpired("Odświeżona sesja należy do innego konta ChatGPT.")
+            raise RefreshExpired(
+                "The refreshed session belongs to a different ChatGPT account."
+            )
 
     renewed = credentials_from_token(
         token.model_dump(exclude={"id_token"}),
